@@ -1,0 +1,8 @@
+# Placeholder to track docs/screenshots/ in Git.
+# Run `npx playwright install chromium && npm run build && node scripts/capture-screenshots.mjs`
+# to populate all 5 Retina (1440x900 @ 2x) Light-Mode PNG captures automatically:
+#   01-workspace-light-shortcuts.png
+#   02-precision-loupe-color-erase.png
+#   03-contextual-popups-holes-backdrop.png
+#   04-silhouette-alpha-inspection.png
+#   05-foil-shimmer-cutout-export.png

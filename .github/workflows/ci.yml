@@ -1,0 +1,128 @@
+name: CI — Hygiene, Typecheck, PDI Suite & Bundle Audit
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify Release Gates (Node 22)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22 LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Gate 1 — Workspace Hygiene & Privacy Audit
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking for disallowed staging directories..."
+          if [ -d "public/assets/aistudio" ]; then
+            echo "::error::Staging artifact directory public/assets/aistudio must not exist."
+            exit 1
+          fi
+
+          echo "Checking index.html for third-party font CDNs..."
+          if grep -Eiq "fonts\.googleapis\.com|fonts\.gstatic\.com" index.html; then
+            echo "::error::External Google Fonts CDN link detected in index.html. Fonts must be self-hosted."
+            exit 1
+          fi
+
+          echo "Checking tracked files for accidental secrets or .env payloads..."
+          TRACKED_SECRETS=$(git ls-files | grep -E '(^|/)\.env(\.[^/]+)?$|\.(pem|key|p12)$' | grep -vE '(^|/)\.env\.example$' || true)
+          if [ -n "$TRACKED_SECRETS" ]; then
+            echo "::error::Secret or .env file is tracked in Git:"
+            echo "$TRACKED_SECRETS"
+            exit 1
+          fi
+
+          echo "Workspace hygiene gate passed."
+
+      - name: Install dependencies (deterministic lockfile)
+        run: npm ci
+
+      - name: Gate 2 — TypeScript Strict Check & Lint
+        run: npm run lint
+
+      - name: Gate 3 — PDI Regression Suite & Required Docs Audit
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Verifying required v1.0.0 documentation & security files..."
+          for required in \
+            README.md \
+            ARCHITECTURE.md \
+            SECURITY.md \
+            CITATION.cff \
+            LICENSE \
+            public/_headers \
+            public/theme-init.js \
+            docs/social_preview.png \
+            docs/ADR-001-local-deterministic-pdi.md; do
+            if [ ! -f "$required" ]; then
+              echo "::error::Required release artifact missing: $required"
+              exit 1
+            fi
+          done
+
+          echo "Running Vitest PDI accuracy & studio smoke suite..."
+          npm run test:smoke
+
+      - name: Gate 4 — Production Build & Bundle Budget Audit
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          npm run build
+
+          echo "Verifying PWA & edge security outputs in dist/..."
+          for artifact in dist/index.html dist/_headers dist/sw.js dist/manifest.webmanifest dist/theme-init.js; do
+            if [ ! -f "$artifact" ]; then
+              echo "::error::Missing expected production build output: $artifact"
+              exit 1
+            fi
+          done
+
+          if [ -d "dist/assets/aistudio" ]; then
+            echo "::error::Staging artifacts leaked into dist/assets/aistudio."
+            exit 1
+          fi
+
+          echo ""
+          echo "=== Production Bundle Audit (dist/assets) ==="
+          printf "%-48s %12s %12s\n" "Chunk / Asset" "Raw (KB)" "Gzip (KB)"
+          printf "%-48s %12s %12s\n" "------------------------------------------------" "------------" "------------"
+          for file in dist/assets/*.js dist/assets/*.css; do
+            [ -f "$file" ] || continue
+            raw_bytes=$(wc -c < "$file")
+            gz_bytes=$(gzip -c "$file" | wc -c)
+            raw_kb=$(awk "BEGIN { printf \"%.2f\", $raw_bytes / 1024 }")
+            gz_kb=$(awk "BEGIN { printf \"%.2f\", $gz_bytes / 1024 }")
+            printf "%-48s %12s %12s\n" "$(basename "$file")" "$raw_kb" "$gz_kb"
+          done
+
+          echo ""
+          echo "Verifying lazy export code-splitting (jszip & pdfBuilder)..."
+          ls dist/assets/*jszip*.js >/dev/null 2>&1 || { echo "::error::Expected lazy jszip chunk in dist/assets/"; exit 1; }
+          ls dist/assets/*pdfBuilder*.js >/dev/null 2>&1 || { echo "::error::Expected lazy pdfBuilder chunk in dist/assets/"; exit 1; }
+          echo "Bundle budget & split verification passed."

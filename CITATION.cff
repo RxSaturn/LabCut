@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use LabCut or its deterministic classical PDI pipeline in academic work, technical benchmarks, or derivative software, please cite it using the metadata below."
+type: software
+title: "LabCut: Local-First Deterministic Batch Background Removal Studio"
+abstract: "A zero-server, offline-capable Progressive Web App (PWA) for batch product background removal powered by a deterministic classical Digital Image Processing pipeline in CIELAB—combining 5-cluster K-means border profiling, Transfinite Bilinear Coons-Patch surface modeling, Color-Consistent Minimum Barrier Distance (MBD), dual-mode exterior cast-shadow BFS, 2-iteration GrabCut Min-Cut, smoothness- and contrast-guarded internal hole removal, and O(N) 3-channel Color Guided Filter alpha matting inside a bounded-memory ES Web Worker."
+authors:
+  - name: "RxSaturn"
+    website: "https://github.com/RxSaturn"
+version: "1.0.0"
+date-released: "2026-12-09"
+license: "MIT"
+repository-code: "https://github.com/RxSaturn/LabCut"
+url: "https://github.com/RxSaturn/LabCut"
+keywords:
+  - digital-image-processing
+  - local-first
+  - pwa
+  - canvas-2d
+  - color-segmentation
+  - wcag-2-2
+  - cielab
+  - grabcut
+  - guided-filter

@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+
+# Build & PWA dev artifacts
+build/
+dist/
+dev-dist/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & temporary files
+*.log
+npm-debug.log*
+*.tmp
+*.bak
+tmp/
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Local captures & internal staging artifacts
+.aistudio/
+public/assets/aistudio/
+captures/
+screenshots-raw/
+*.local.png
+
+# Explicitly track release visual assets & empirical benchmark grids
+!docs/social_preview.png
+!docs/screenshots/
+!docs/screenshots/.gitkeep
+!docs/screenshots/*.png
+!docs/benchmarks/
+!docs/benchmarks/.gitkeep
+!docs/benchmarks/*.jpg
+!docs/benchmarks/*.png

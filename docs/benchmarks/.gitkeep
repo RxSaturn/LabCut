@@ -1,0 +1,6 @@
+# Placeholder to track docs/benchmarks/ in Git.
+# Place the 4 empirical PDI regression & ablation comparison grids here:
+#   01_pdi_v1_convergence_trio.jpg
+#   02_ablation_white_vase_early.jpg
+#   03_converged_white_vase_mbd.jpg
+#   04_industrial_parts_generalization.jpg
