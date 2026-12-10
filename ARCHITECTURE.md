@@ -10,25 +10,25 @@ LabCut executes **100% locally in client browser memory**. There is no backend i
 
 ```mermaid
 flowchart LR
-    A[Image Input<br/>Drag-Drop · File Picker · CC0 Samples] --> B[Main Thread Canvas Decode<br/>RGBA Extraction + Immediate Canvas Zeroing]
-    B -->|Transferable ArrayBuffer<br/>Zero Main-Thread Cache| C[Dedicated ES Web Worker<br/>LRU Lab Cache ≤ 5 Images]
+    A["Image Input<br/>Drag-Drop · File Picker · CC0 Samples"] --> B["Main Thread Canvas Decode<br/>RGBA Extraction + Immediate Canvas Zeroing"]
+    B -->|"Transferable ArrayBuffer<br/>Zero Main-Thread Cache"| C["Dedicated ES Web Worker<br/>LRU Lab Cache ≤ 5 Images"]
 
     subgraph PDI["Classical Deterministic PDI Pipeline (src/pdi/engine.ts)"]
         direction TB
-        C1[1. IEC sRGB → Linear → CIE D65 Lab<br/>+ Nayar SML Focus & Working Grid ≤ 240px]
-        C2[2. 5-Cluster K-Means Border Profile<br/>+ Transfinite Bilinear Coons-Patch Model]
-        C3[3. Flat-Field Normalization & Focus-Barrier<br/>Geodesic + Color-Consistent MBD]
-        C4[4. Dual-Mode Cast Shadow BFS<br/>+ Eyedropper Extra Color Cues]
-        C5[5. 2-Iteration GrabCut Min-Cut<br/>+ Largest Component & Furos Hole BFS]
-        C6[6. Full-Res O(N) Color Guided Filter<br/>+ Contour Shift, Firmness & 4-Pass Despill]
+        C1["1. IEC sRGB → Linear → CIE D65 Lab<br/>+ Nayar SML Focus & Working Grid ≤ 240px"]
+        C2["2. 5-Cluster K-Means Border Profile<br/>+ Transfinite Bilinear Coons-Patch Model"]
+        C3["3. Flat-Field Normalization & Focus-Barrier<br/>Geodesic + Color-Consistent MBD"]
+        C4["4. Dual-Mode Cast Shadow BFS<br/>+ Eyedropper Extra Color Cues"]
+        C5["5. 2-Iteration GrabCut Min-Cut<br/>+ Largest Component & Furos Hole BFS"]
+        C6["6. Full-Res O(N) Color Guided Filter<br/>+ Contour Shift, Firmness & 4-Pass Despill"]
         C1 --> C2 --> C3 --> C4 --> C5 --> C6
     end
 
     C --> C1
-    C6 -->|Transferable resultBuffer<br/>Lazy alphaBuffer on S| D[Main Thread Preview & Compositing<br/>Single PNG Blob + On-Demand Alpha URL]
-    C -.->|SAMPLE_PIXEL RPC| E[Color Eraser W<br/>& Precision Loupe Z]
-    D --> F[GPU Foil Shimmer Overlay<br/>≤ 512px Canvas · source-in Mask]
-    D --> G[4K Export Pipeline<br/>Lazy jszip & pdfBuilder · Safari WebP Guard]
+    C6 -->|"Transferable resultBuffer<br/>Lazy alphaBuffer on S"| D["Main Thread Preview & Compositing<br/>Single PNG Blob + On-Demand Alpha URL"]
+    C -.->|"SAMPLE_PIXEL RPC"| E["Color Eraser (W)<br/>& Precision Loupe (Z)"]
+    D --> F["GPU Foil Shimmer Overlay<br/>≤ 512px Canvas · source-in Mask"]
+    D --> G["4K Export Pipeline<br/>Lazy jszip & pdfBuilder · Safari WebP Guard"]
 ```
 
 ---
@@ -82,7 +82,7 @@ $$
 
 ### 2.3 Dual-Mode Exterior Cast Shadow Attenuation (*Remover sombras*)
 
-Given the normalized slider ratio $r_s = \text{clamp}(\text{shadowSuppression} / 100, 0, 1)$, LabCut isolates exterior cast shadows connected to image boundaries via a 4-connected BFS (`exteriorShadow`). A neighbor transition $p \to q$ is admitted only when its chroma-weighted step distance stays below $\Delta E_{\max}$ ($16.5$ on studio gradients, $14.5$ otherwise, with chroma weight $w_c = 2.2$ or $1.4$):
+Given the normalized slider ratio $r_s = \text{clamp}(\text{shadowSuppression} / 100, 0, 1)$, LabCut isolates exterior cast shadows connected to image boundaries via a 4-connected BFS (`exteriorShadow`). A neighbor transition $p \to q$ is admitted only when its chroma-weighted step distance stays below $`\Delta E_{\max}`$ ($16.5$ on studio gradients, $14.5$ otherwise, with chroma weight $w_c = 2.2$ or $1.4$):
 
 $$
 \Delta E_{\text{step}}(p, q) = \sqrt{(L_q - L_p)^2 + \bigl(w_c\,(a_q - a_p)\bigr)^2 + \bigl(w_c\,(b_q - b_p)\bigr)^2} \le \Delta E_{\max}
@@ -94,7 +94,7 @@ $$
 \text{MBD}_{\text{eff}}' = \text{MBD}_{\text{eff}} \cdot (1 - 0.92\,r_s\,s_i), \qquad P_{\text{shadow}} = (16.0 + 6.0\,\mathbb{1}_{\text{grad}})\,r_s\,s_i
 $$
 
-On white-paper scenes, a secondary smoothness-gated branch attenuates low-SML neutral contact shadows ($\Delta C \le 6.8$, $L_p \ge \max(54, L_{\text{paper}} - 36 r_s)$) without harming crisp dark object edges.
+On white-paper scenes, a secondary smoothness-gated branch attenuates low-SML neutral contact shadows ($`\Delta C \le 6.8$, $L_p \ge \max(54, L_{\text{paper}} - 36 r_s)`$) without harming crisp dark object edges.
 
 ### 2.4 Smoothness- & Contrast-Guarded Internal Hole Removal (*Furos*)
 
