@@ -226,7 +226,6 @@ Key headers enforced at the edge:
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — System context Mermaid diagram, mathematical/algorithmic PDI specification, empirical ablation analysis, UI state machine, memory lifecycle, and PWA/CSP architecture.
 - [`SECURITY.md`](SECURITY.md) — Zero-telemetry data sovereignty guarantees, CSP header breakdown, supported versions, and vulnerability disclosure policy.
 - [`docs/benchmarks/README.md`](docs/benchmarks/README.md) — Empirical PDI development regression grids and white-ceramic ablation documentation.
-- [`docs/screenshots/README.md`](docs/screenshots/README.md) — Automated Playwright Retina screenshot pipeline (`scripts/capture-screenshots.mjs`) and capture specifications.
 - [`docs/ADR-001-local-deterministic-pdi.md`](docs/ADR-001-local-deterministic-pdi.md) — Architecture Decision Record justifying classical local-first PDI over cloud inference and heavy client neural weights.
 - [`CITATION.cff`](CITATION.cff) — Machine-readable CFF v1.2.0 citation metadata.
 
