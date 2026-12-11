@@ -35,7 +35,7 @@ screenshots-raw/
 *.local.png
 
 # Explicitly track release visual assets & empirical benchmark grids
-!docs/social_preview.png
+!docs/social_preview.svg
 !docs/screenshots/
 !docs/screenshots/.gitkeep
 !docs/screenshots/*.png
