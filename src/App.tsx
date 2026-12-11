@@ -43,10 +43,15 @@ import {
 import type { LoupeMultiplier } from './components/PrecisionLoupeOverlay';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { ExportConfirmModal } from './components/ExportConfirmModal';
+import { DonationModal } from './components/DonationModal';
+import { RewardedAdModal } from './components/RewardedAdModal';
 import {
-  DownloadConfirmationModal,
-  type DownloadConfirmationState,
-} from './components/DownloadConfirmationModal';
+  DownloadHoldModal,
+  type DownloadHoldSession,
+  type PreparedDownloadPayload,
+} from './components/DownloadHoldModal';
+import { quotaManager } from './services/quotaManager';
+import { attemptGptRewardedAd } from './services/rewardedAdService';
 import { useI18n } from './i18n';
 
 const REORDER_MIME = 'application/x-labcut-item';
@@ -175,11 +180,17 @@ export default function App() {
   const [progressBanner, setProgressBanner] = useState<ProgressBannerState | null>(null);
   const [pipelineTask, setPipelineTask] = useState<PipelineTaskState | null>(null);
   const [resultRevealCue, setResultRevealCue] = useState<ResultRevealCue | null>(null);
-  const [downloadConfirmation, setDownloadConfirmation] =
-    useState<DownloadConfirmationState | null>(null);
+  const [isDonationModalOpen, setIsDonationModalOpen] = useState(false);
+  const [isRewardedAdOpen, setIsRewardedAdOpen] = useState(false);
+  const [downloadHoldSession, setDownloadHoldSession] = useState<DownloadHoldSession | null>(null);
+  const [preparedDownloadPayload, setPreparedDownloadPayload] =
+    useState<PreparedDownloadPayload | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isGlobalDragging, setIsGlobalDragging] = useState(false);
+
+  const pendingDownloadActionRef = useRef<(() => void) | null>(null);
+  const activeDownloadSeqRef = useRef<number>(0);
 
   const toggleShowShortcuts = useCallback(() => {
     setShowShortcuts((prev) => {
@@ -1088,10 +1099,95 @@ export default function App() {
     setIsExportModalOpen(true);
   }, []);
 
+  const handleStartRewardedAd = useCallback(async () => {
+    const gptResult = await attemptGptRewardedAd();
+    if (gptResult.mode === 'gpt') {
+      if (gptResult.granted && gptResult.sessionToken) {
+        const res = await quotaManager.grantAdReward(gptResult.sessionToken);
+        if (res.granted) {
+          showToast(
+            tr(
+              `+${res.addedDownloads} downloads liberados hoje!`,
+              `+${res.addedDownloads} downloads unlocked today!`
+            )
+          );
+        } else {
+          showToast(tr('Obrigado por apoiar o LabCut!', 'Thank you for supporting LabCut!'));
+        }
+      } else {
+        showToast(
+          tr(
+            'Anúncio fechado antes do final — cota mantida.',
+            'Ad closed before completion — quota unchanged.'
+          )
+        );
+      }
+      return;
+    }
+
+    setIsRewardedAdOpen(true);
+  }, [showToast, tr]);
+
+  const handleRewardedAdComplete = useCallback(
+    (addedDownloads: number) => {
+      if (addedDownloads > 0) {
+        showToast(
+          tr(
+            `+${addedDownloads} downloads liberados hoje!`,
+            `+${addedDownloads} downloads unlocked today!`
+          )
+        );
+      } else {
+        showToast(tr('Obrigado por apoiar o LabCut!', 'Thank you for supporting LabCut!'));
+      }
+    },
+    [showToast, tr]
+  );
+
+  const handleCommitHeldDownload = useCallback((payload: PreparedDownloadPayload) => {
+    triggerBlobDownload(payload.blob, payload.filename);
+    void quotaManager.consumeDownloads(payload.itemCount);
+    setDownloadHoldSession((curr) =>
+      curr && curr.kind === 'download' ? { ...curr, status: 'completed' } : curr
+    );
+  }, []);
+
+  const handleCloseDownloadHold = useCallback(() => {
+    activeDownloadSeqRef.current += 1;
+    setDownloadHoldSession(null);
+    setPreparedDownloadPayload(null);
+  }, []);
+
   const handleDownloadSingle = useCallback(
     async (item: BatchItem, configOverride?: ExportConfig) => {
       if (!item.resultUrl || item.status !== 'done') return;
       const cfg = configOverride ?? exportConfig;
+
+      const quotaCheck = await quotaManager.canDownload(1);
+      if (!quotaCheck.allowed) {
+        pendingDownloadActionRef.current = () => void handleDownloadSingle(item, cfg);
+        setPreparedDownloadPayload(null);
+        setDownloadHoldSession({
+          kind: 'quota-exceeded',
+          requestedCount: 1,
+          remaining: quotaCheck.remaining,
+          limit: quotaCheck.snapshot.limit,
+          seq: Date.now(),
+        });
+        return;
+      }
+
+      pendingDownloadActionRef.current = null;
+      const seq = ++activeDownloadSeqRef.current;
+      setPreparedDownloadPayload(null);
+      setDownloadHoldSession({
+        kind: 'download',
+        itemCount: 1,
+        subtitle: item.name,
+        status: 'preparing',
+        seq,
+      });
+
       try {
         if (cfg.format === 'pdf') {
           const { buildMultiPagePdf } = await import('./pdi/pdfBuilder');
@@ -1111,12 +1207,19 @@ export default function App() {
           );
           const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
           const filename = buildSignedExportFilename(item.name, cfg, undefined, 'pdf');
-          triggerBlobDownload(pdfBlob, filename);
-          setDownloadConfirmation({
-            title: tr('Download iniciado!', 'Download started!'),
+
+          if (activeDownloadSeqRef.current !== seq) return;
+          setPreparedDownloadPayload({
+            blob: pdfBlob,
+            filename,
+            itemCount: 1,
             subtitle: filename,
-            seq: Date.now(),
           });
+          setDownloadHoldSession((curr) =>
+            curr && curr.kind === 'download' && curr.seq === seq
+              ? { ...curr, status: 'ready-to-trigger', subtitle: filename }
+              : curr
+          );
           return;
         }
 
@@ -1129,17 +1232,32 @@ export default function App() {
         );
         const effectiveCfg = actualFormat === cfg.format ? cfg : { ...cfg, format: actualFormat };
         const filename = buildSignedExportFilename(item.name, effectiveCfg, undefined, actualFormat);
-        triggerBlobDownload(blob, filename);
-        setDownloadConfirmation({
-          title: tr('Download iniciado!', 'Download started!'),
+
+        if (activeDownloadSeqRef.current !== seq) return;
+        setPreparedDownloadPayload({
+          blob,
+          filename,
+          itemCount: 1,
           subtitle: filename,
-          seq: Date.now(),
         });
+        setDownloadHoldSession((curr) =>
+          curr && curr.kind === 'download' && curr.seq === seq
+            ? { ...curr, status: 'ready-to-trigger', subtitle: filename }
+            : curr
+        );
       } catch {
-        showToast(tr('Não foi possível salvar esta imagem.', 'Could not save this image.'));
+        if (activeDownloadSeqRef.current !== seq) return;
+        setDownloadHoldSession({
+          kind: 'download',
+          itemCount: 1,
+          subtitle: item.name,
+          status: 'error',
+          errorMessage: tr('Não foi possível salvar esta imagem.', 'Could not save this image.'),
+          seq,
+        });
       }
     },
-    [exportConfig, showToast, tr]
+    [exportConfig, tr]
   );
 
   const handleConfirmExport = useCallback(
@@ -1161,6 +1279,23 @@ export default function App() {
 
       setIsExportModalOpen(false);
 
+      const quotaCheck = await quotaManager.canDownload(readyItems.length);
+      if (!quotaCheck.allowed) {
+        pendingDownloadActionRef.current = () =>
+          void handleConfirmExport(readyItems, cfg, shouldSaveDefault);
+        setPreparedDownloadPayload(null);
+        setDownloadHoldSession({
+          kind: 'quota-exceeded',
+          requestedCount: readyItems.length,
+          remaining: quotaCheck.remaining,
+          limit: quotaCheck.snapshot.limit,
+          seq: Date.now(),
+        });
+        return;
+      }
+
+      pendingDownloadActionRef.current = null;
+
       if (readyItems.length === 1) {
         setIsZipping(true);
         try {
@@ -1173,6 +1308,26 @@ export default function App() {
 
       setIsZipping(true);
       const isPdf = cfg.format === 'pdf';
+      const initialSubtitle = isPdf
+        ? tr(
+            `Catálogo PDF · ${readyItems.length} páginas`,
+            `PDF catalog · ${readyItems.length} pages`
+          )
+        : tr(
+            `Pacote ZIP · ${readyItems.length} arquivos ${cfg.format.toUpperCase()}`,
+            `ZIP archive · ${readyItems.length} ${cfg.format.toUpperCase()} files`
+          );
+
+      const seq = ++activeDownloadSeqRef.current;
+      setPreparedDownloadPayload(null);
+      setDownloadHoldSession({
+        kind: 'download',
+        itemCount: readyItems.length,
+        subtitle: initialSubtitle,
+        status: 'preparing',
+        seq,
+      });
+
       const bannerLabel = isPdf
         ? tr(
             `Gerando catálogo PDF (${readyItems.length} páginas)`,
@@ -1224,15 +1379,19 @@ export default function App() {
           });
           const pdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
           const pdfFilename = `lote-${readyItems.length}_${LABCUT_SIGNATURE}_${opTag}_${dateStamp}.pdf`;
-          triggerBlobDownload(pdfBlob, pdfFilename);
-          setDownloadConfirmation({
-            title: tr('Download iniciado!', 'Download started!'),
-            subtitle: tr(
-              `Catálogo PDF · ${readyItems.length} páginas`,
-              `PDF catalog · ${readyItems.length} pages`
-            ),
-            seq: Date.now(),
+
+          if (activeDownloadSeqRef.current !== seq) return;
+          setPreparedDownloadPayload({
+            blob: pdfBlob,
+            filename: pdfFilename,
+            itemCount: readyItems.length,
+            subtitle: initialSubtitle,
           });
+          setDownloadHoldSession((curr) =>
+            curr && curr.kind === 'download' && curr.seq === seq
+              ? { ...curr, status: 'ready-to-trigger', subtitle: pdfFilename }
+              : curr
+          );
         } else {
           const { default: JSZip } = await import('jszip');
           const zip = new JSZip();
@@ -1261,29 +1420,50 @@ export default function App() {
 
           const zipBlob = await zip.generateAsync({ type: 'blob' });
           const zipFilename = `lote-${readyItems.length}_${LABCUT_SIGNATURE}_${opTag}_${dateStamp}.zip`;
-          triggerBlobDownload(zipBlob, zipFilename);
-          setDownloadConfirmation({
-            title: tr('Download iniciado!', 'Download started!'),
-            subtitle: tr(
-              `Pacote ZIP · ${readyItems.length} arquivos ${effectiveExtLabel}`,
-              `ZIP archive · ${readyItems.length} ${effectiveExtLabel} files`
-            ),
-            seq: Date.now(),
+          const finalSubtitle = tr(
+            `Pacote ZIP · ${readyItems.length} arquivos ${effectiveExtLabel}`,
+            `ZIP archive · ${readyItems.length} ${effectiveExtLabel} files`
+          );
+
+          if (activeDownloadSeqRef.current !== seq) return;
+          setPreparedDownloadPayload({
+            blob: zipBlob,
+            filename: zipFilename,
+            itemCount: readyItems.length,
+            subtitle: finalSubtitle,
           });
+          setDownloadHoldSession((curr) =>
+            curr && curr.kind === 'download' && curr.seq === seq
+              ? { ...curr, status: 'ready-to-trigger', subtitle: zipFilename }
+              : curr
+          );
         }
       } catch {
-        showToast(
-          isPdf
+        if (activeDownloadSeqRef.current !== seq) return;
+        setDownloadHoldSession({
+          kind: 'download',
+          itemCount: readyItems.length,
+          subtitle: initialSubtitle,
+          status: 'error',
+          errorMessage: isPdf
             ? tr('Erro ao gerar o documento PDF.', 'Error generating PDF document.')
-            : tr('Erro ao gerar o arquivo ZIP do lote.', 'Error generating batch ZIP archive.')
-        );
+            : tr('Erro ao gerar o arquivo ZIP do lote.', 'Error generating batch ZIP archive.'),
+          seq,
+        });
       } finally {
         setIsZipping(false);
         window.setTimeout(() => setProgressBanner(null), 600);
       }
     },
-    [isZipping, persistExportDefault, handleDownloadSingle, showToast, tr]
+    [isZipping, persistExportDefault, handleDownloadSingle, tr]
   );
+
+  const isAnyModalOpen =
+    isExportModalOpen ||
+    isHelpOpen ||
+    isDonationModalOpen ||
+    isRewardedAdOpen ||
+    downloadHoldSession !== null;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1293,7 +1473,7 @@ export default function App() {
         return;
       }
 
-      if (isExportModalOpen || isHelpOpen || downloadConfirmation !== null) return;
+      if (isAnyModalOpen) return;
 
       if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
@@ -1415,7 +1595,7 @@ export default function App() {
       zUsedWithWheelRef.current = false;
 
       if (usedWithWheel) return;
-      if (isExportModalOpen || isHelpOpen || downloadConfirmation !== null) return;
+      if (isAnyModalOpen) return;
       if (itemsRef.current.length === 0) return;
 
       const target = e.target as HTMLElement | null;
@@ -1430,7 +1610,7 @@ export default function App() {
     const onWheelCapture = (e: WheelEvent) => {
       if (!zHeldRef.current || e.deltaY === 0) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (isExportModalOpen || isHelpOpen || downloadConfirmation !== null) return;
+      if (isAnyModalOpen) return;
       if (itemsRef.current.length === 0) return;
 
       e.preventDefault();
@@ -1461,9 +1641,7 @@ export default function App() {
       window.removeEventListener('blur', onWindowBlur);
     };
   }, [
-    isExportModalOpen,
-    isHelpOpen,
-    downloadConfirmation,
+    isAnyModalOpen,
     handleUndo,
     handleRedo,
     handleNavigate,
@@ -1535,6 +1713,7 @@ export default function App() {
           isDark={isDark}
           onToggleTheme={toggleTheme}
           onOpenHelp={() => setIsHelpOpen(true)}
+          onOpenDonation={() => setIsDonationModalOpen(true)}
         />
       ) : (
         <main className="flex-1 min-h-0 flex flex-row overflow-hidden relative">
@@ -1586,6 +1765,7 @@ export default function App() {
                 isBatchBusy={isAnyProcessing || isZipping}
                 isZipping={isZipping}
                 showShortcuts={showShortcuts}
+                onWatchAd={() => void handleStartRewardedAd()}
               />
             )}
           </AnimatePresence>
@@ -1640,7 +1820,7 @@ export default function App() {
 
       {/* Non-Layout-Shifting Real-Time Floating Progress Indicator */}
       <AnimatePresence>
-        {progressBanner && (
+        {progressBanner && !downloadHoldSession && (
           <motion.div
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1733,9 +1913,30 @@ export default function App() {
 
       <ShortcutsModal isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
 
-      <DownloadConfirmationModal
-        confirmation={downloadConfirmation}
-        onDismiss={() => setDownloadConfirmation(null)}
+      <DonationModal
+        isOpen={isDonationModalOpen}
+        onClose={() => setIsDonationModalOpen(false)}
+        onWatchAd={() => void handleStartRewardedAd()}
+      />
+
+      <DownloadHoldModal
+        session={downloadHoldSession}
+        preparedPayload={preparedDownloadPayload}
+        onTriggerBrowserDownload={handleCommitHeldDownload}
+        onClose={handleCloseDownloadHold}
+        onWatchAd={() => void handleStartRewardedAd()}
+        onRetryAfterReward={() => {
+          const retry = pendingDownloadActionRef.current;
+          pendingDownloadActionRef.current = null;
+          setDownloadHoldSession(null);
+          if (retry) retry();
+        }}
+      />
+
+      <RewardedAdModal
+        isOpen={isRewardedAdOpen}
+        onClose={() => setIsRewardedAdOpen(false)}
+        onRewardGranted={handleRewardedAdComplete}
       />
     </div>
   );

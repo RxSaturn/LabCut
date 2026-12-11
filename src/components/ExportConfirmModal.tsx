@@ -31,6 +31,7 @@ import { ColorWheelPicker } from './ColorWheelPicker';
 import { useI18n } from '../i18n';
 import { useModalFocusTrap } from '../hooks/useModalFocusTrap';
 import { supportsWebpEncoding } from '../pdi/engine';
+import { useDownloadQuota } from '../hooks/useDownloadQuota';
 
 interface ExportConfirmModalProps {
   isOpen: boolean;
@@ -78,6 +79,7 @@ export function ExportConfirmModal({
   isExporting,
 }: ExportConfirmModalProps) {
   const { tr } = useI18n();
+  const quota = useDownloadQuota();
   const [draft, setDraft] = useState<ExportConfig>(exportConfig);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const canEncodeWebp = useMemo(() => supportsWebpEncoding(), []);
@@ -780,9 +782,26 @@ export function ExportConfirmModal({
             {/* Footer */}
             <div className="px-5 py-3.5 border-t border-studio-border bg-studio-canvas/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
-                <div className="text-xs text-studio-muted font-medium">
-                  {tr('Saída:', 'Output:')}{' '}
-                  <span className="text-studio-ink font-semibold">{outputSummary}</span>
+                <div className="flex items-center gap-2.5 flex-wrap text-xs text-studio-muted font-medium">
+                  <span>
+                    {tr('Saída:', 'Output:')}{' '}
+                    <span className="text-studio-ink font-semibold">{outputSummary}</span>
+                  </span>
+                  <span aria-hidden="true" className="text-studio-border-strong">
+                    ·
+                  </span>
+                  <span
+                    className={`font-mono text-[11px] tabular-nums ${
+                      readyTargets.length > quota.remaining
+                        ? 'text-ochre font-semibold'
+                        : 'text-studio-subtle'
+                    }`}
+                  >
+                    {tr(
+                      `Restam ${quota.remaining}/${quota.limit} downloads hoje`,
+                      `${quota.remaining}/${quota.limit} downloads left today`
+                    )}
+                  </span>
                 </div>
                 {readyTargets.length > 0 && (
                   <div className="text-[11px] font-mono text-studio-subtle truncate max-w-[380px]">

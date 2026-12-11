@@ -13,6 +13,7 @@ import { useI18n } from '../i18n';
 import { LanguageSwitch } from './LanguageSwitch';
 import { ShortcutBadge } from './ShortcutBadge';
 import { PWAInstallButton } from './PWAInstallButton';
+import { useDownloadQuota } from '../hooks/useDownloadQuota';
 
 export type DrawerTab = 'adjust' | 'export';
 export type CompareLayout = 'side-by-side' | 'slider' | 'result-only';
@@ -49,6 +50,7 @@ export function StudioToolRail({
   onOpenHelp,
 }: StudioToolRailProps) {
   const { tr } = useI18n();
+  const quota = useDownloadQuota();
 
   const panels: {
     id: DrawerTab;
@@ -189,6 +191,23 @@ export function StudioToolRail({
             <ShortcutBadge keys="Ctrl+S" position="bottom-center" staggerIndex={1} />
           )}
         </button>
+
+        {/* Discrete Daily Download Quota Counter */}
+        <div
+          title={tr(
+            `Restam ${quota.remaining} de ${quota.limit} downloads hoje`,
+            `${quota.remaining} of ${quota.limit} downloads left today`
+          )}
+          className={`text-[10px] font-mono tabular-nums font-medium leading-none tracking-tight text-center ${
+            quota.remaining === 0
+              ? 'text-crimson'
+              : quota.remaining <= 3
+                ? 'text-ochre'
+                : 'text-studio-subtle'
+          }`}
+        >
+          {quota.remaining}/{quota.limit}
+        </div>
       </div>
 
       {/* Bottom Stack: Shortcuts Toggle ABOVE Language Toggle (BR/EN) ABOVE Theme (Light/Dark) + Help */}

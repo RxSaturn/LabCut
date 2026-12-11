@@ -47,6 +47,7 @@ import type { DrawerTab } from './StudioToolRail';
 import { ColorWheelPicker } from './ColorWheelPicker';
 import { ShortcutBadge } from './ShortcutBadge';
 import { useI18n } from '../i18n';
+import { useDownloadQuota } from '../hooks/useDownloadQuota';
 
 export interface ColorPickFeedback {
   colorId: string;
@@ -79,6 +80,7 @@ interface StudioDrawerProps {
   isBatchBusy: boolean;
   isZipping: boolean;
   showShortcuts: boolean;
+  onWatchAd: () => void;
 }
 
 const PRESET_EN: Record<string, { label: string; description: string }> = {
@@ -186,8 +188,10 @@ export function StudioDrawer({
   isBatchBusy,
   isZipping,
   showShortcuts,
+  onWatchAd,
 }: StudioDrawerProps) {
   const { lang, tr } = useI18n();
+  const quota = useDownloadQuota();
   const [showFineTuning, setShowFineTuning] = useState(false);
   const [includeExtraInBatch, setIncludeExtraInBatch] = useState(true);
   const [highlightColors, setHighlightColors] = useState(false);
@@ -1300,6 +1304,32 @@ export function StudioDrawer({
 
             {/* Sticky Export Action Footer */}
             <div className="p-3.5 border-t border-studio-border space-y-2 bg-studio-canvas/60 shrink-0">
+              <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums">
+                <span
+                  className={
+                    quota.remaining === 0
+                      ? 'text-crimson font-semibold'
+                      : quota.remaining <= 3
+                        ? 'text-ochre font-medium'
+                        : 'text-studio-muted'
+                  }
+                >
+                  {tr(
+                    `Restam ${quota.remaining}/${quota.limit} downloads hoje`,
+                    `${quota.remaining}/${quota.limit} downloads left today`
+                  )}
+                </span>
+                {quota.canWatchMoreAds && quota.remaining < 5 && (
+                  <button
+                    type="button"
+                    onClick={onWatchAd}
+                    className="font-semibold text-signal hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    {tr('Ganhar +15', 'Get +15')}
+                  </button>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={onOpenExportConfirm}
