@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { HelpCircle, ImagePlus, Layers, Moon, Sun, Upload } from 'lucide-react';
+import { ArrowDown, HelpCircle, ImagePlus, Layers, Moon, Sun, Upload } from 'lucide-react';
 import { SAMPLE_ASSETS, type SampleAsset } from '../pdi/types';
 import { useI18n } from '../i18n';
 import { LanguageSwitch } from './LanguageSwitch';
 import { PWAInstallButton } from './PWAInstallButton';
+import { Footer } from './Footer';
 
 interface EmptyDropzoneProps {
   onFilesAdded: (files: File[]) => void;
@@ -14,6 +15,7 @@ interface EmptyDropzoneProps {
   isDark: boolean;
   onToggleTheme: () => void;
   onOpenHelp: () => void;
+  onOpenDonation: () => void;
 }
 
 
@@ -25,11 +27,15 @@ export function EmptyDropzone({
   isDark,
   onToggleTheme,
   onOpenHelp,
+  onOpenDonation,
 }: EmptyDropzoneProps) {
   const { lang, tr } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const samplesSectionRef = useRef<HTMLElement | null>(null);
   const dragWatchdogRef = useRef<number | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [showScrollCue, setShowScrollCue] = useState(false);
 
   const clearDrag = useCallback(() => {
     if (dragWatchdogRef.current) {
@@ -58,6 +64,45 @@ export function EmptyDropzone({
       if (dragWatchdogRef.current) window.clearTimeout(dragWatchdogRef.current);
     };
   }, []);
+
+  // Track inner scroll container (and window fallback) to fade out the scroll cue cleanly
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+
+    const evaluateScrollCue = () => {
+      const scrollTop = Math.max(el.scrollTop, window.scrollY);
+      const hasOverflow = el.scrollHeight - el.clientHeight > 44;
+      const distanceFromBottom = el.scrollHeight - el.clientHeight - el.scrollTop;
+      setShowScrollCue(hasOverflow && scrollTop <= 40 && distanceFromBottom > 32);
+    };
+
+    evaluateScrollCue();
+    const rafId = requestAnimationFrame(evaluateScrollCue);
+
+    el.addEventListener('scroll', evaluateScrollCue, { passive: true });
+    window.addEventListener('scroll', evaluateScrollCue, { passive: true });
+    window.addEventListener('resize', evaluateScrollCue);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(evaluateScrollCue);
+      observer.observe(el);
+      if (el.firstElementChild) observer.observe(el.firstElementChild);
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      el.removeEventListener('scroll', evaluateScrollCue);
+      window.removeEventListener('scroll', evaluateScrollCue);
+      window.removeEventListener('resize', evaluateScrollCue);
+      observer?.disconnect();
+    };
+  }, []);
+
+  const handleScrollToSamples = () => {
+    samplesSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -93,8 +138,11 @@ export function EmptyDropzone({
   };
 
   return (
-    <div className="flex-1 h-full overflow-y-auto studio-scroll bg-studio-canvas">
-      <div className="w-full max-w-[1140px] mx-auto px-6 py-8 lg:py-12 flex flex-col gap-10">
+    <div
+      ref={scrollContainerRef}
+      className="relative flex-1 h-full overflow-y-auto studio-scroll bg-studio-canvas"
+    >
+      <div className="w-full max-w-[1140px] mx-auto px-6 pt-8 pb-24 lg:pt-12 flex flex-col gap-10">
         {/* Minimal Studio Masthead */}
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div className="flex items-center gap-3">
@@ -293,7 +341,7 @@ export function EmptyDropzone({
         </div>
 
         {/* Sample Gallery Strip */}
-        <section className="pt-2">
+        <section ref={samplesSectionRef} className="pt-2">
           <div className="flex items-baseline justify-between gap-4 mb-4">
             <h3 className="text-sm font-semibold text-studio-ink">
               {tr(
@@ -344,6 +392,28 @@ export function EmptyDropzone({
           </div>
         </section>
       </div>
+
+      {/* Subtle Scroll Cue Scrim + Indicator above fixed Footer (fades out after scrolling > 40px) */}
+      <div
+        aria-hidden={!showScrollCue}
+        className={`pointer-events-none fixed bottom-[44px] inset-x-0 z-30 h-16 bg-gradient-to-t from-studio-canvas via-studio-canvas/85 to-transparent flex items-end justify-center pb-2.5 transition-opacity duration-300 ${
+          showScrollCue ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <button
+          type="button"
+          tabIndex={showScrollCue ? 0 : -1}
+          onClick={handleScrollToSamples}
+          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border border-studio-border-strong bg-studio-surface/92 backdrop-blur-sm shadow-sm text-[11px] font-medium text-studio-muted hover:text-studio-ink hover:border-signal/60 transition-colors cursor-pointer ${
+            showScrollCue ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
+          <span>{tr('Role para ver exemplos', 'Scroll to see examples')}</span>
+          <ArrowDown className="w-3 h-3 text-signal animate-bounce" aria-hidden="true" />
+        </button>
+      </div>
+
+      <Footer onOpenDonation={onOpenDonation} />
     </div>
   );
 }
